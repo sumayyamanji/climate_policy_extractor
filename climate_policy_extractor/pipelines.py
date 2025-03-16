@@ -6,10 +6,7 @@ from datetime import datetime, date
 from dotenv import load_dotenv
 from itemadapter import ItemAdapter
 
-from scrapy import Request
 from scrapy.exceptions import DropItem
-from scrapy.pipelines.files import FilesPipeline
-import scrapy.spiders
 
 from .models import NDCDocumentModel, init_db, get_db_session
 from .utils import now_london_time

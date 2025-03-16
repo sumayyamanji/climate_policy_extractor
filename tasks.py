@@ -4,6 +4,7 @@ Common management tasks for the climate policy extractor.
 import os
 import click
 import subprocess
+import shutil
 
 from pathlib import Path
 from scrapy.crawler import CrawlerProcess
@@ -11,12 +12,15 @@ from scrapy.utils.project import get_project_settings
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-from climate_policy_extractor.models import Base
+from climate_policy_extractor.models import Base, get_db_session, NDCDocumentModel
 from climate_policy_extractor.spiders.ndc_spider import NDCSpider
+from climate_policy_extractor.downloaders import process_downloads
+from climate_policy_extractor.utils import now_london_time
 
 # Load environment variables
 load_dotenv()
 DATABASE_URL = os.getenv('DATABASE_URL')
+DOWNLOAD_DIR = os.getenv('DOWNLOAD_DIR', 'data/pdfs')
 
 if not DATABASE_URL:
     raise ValueError("DATABASE_URL not found in environment variables")
@@ -150,6 +154,134 @@ def list_tables():
             result = conn.execute(text(f"SELECT COUNT(*) FROM {table}"))
             count = result.scalar()
             click.echo(f"- {table} ({count} rows)")
+
+@cli.command()
+@click.option('--force/--no-force', default=False, 
+              help='Force download even if file exists')
+def download(force):
+    """Download PDF documents for records in the database."""
+    session = get_db_session(DATABASE_URL)
+    
+    try:
+        click.echo("Starting download process...")
+        total, successful = process_downloads(session, DOWNLOAD_DIR)
+        
+        if total == 0:
+            click.echo("No new documents to download.")
+            return
+        
+        # Add a newline after progress bars
+        click.echo("\nDownload summary:")
+        click.echo(f"- Total documents processed: {total}")
+        click.echo(f"- Successfully downloaded: {successful}")
+        if total - successful > 0:
+            click.echo(f"- Failed downloads: {total - successful}")
+        
+    except Exception as e:
+        click.echo(f"\nError processing downloads: {e}")
+        raise
+    finally:
+        session.close()
+
+@cli.command()
+@click.argument('pdf_dir', type=click.Path(exists=True))
+def import_pdfs(pdf_dir):
+    """Import manually downloaded PDFs from a directory.
+    
+    The PDFs should be named with their doc_ids (e.g., 'liberia_english_20220601.pdf').
+    """
+    session = get_db_session(DATABASE_URL)
+    imported = 0
+    skipped = 0
+    
+    try:
+        # Get all PDF files in the directory
+        pdf_files = [f for f in os.listdir(pdf_dir) if f.endswith('.pdf')]
+        
+        if not pdf_files:
+            click.echo("No PDF files found in the specified directory.")
+            return
+            
+        with click.progressbar(pdf_files, label='Importing PDFs') as files:
+            for filename in files:
+                doc_id = filename[:-4]  # Remove .pdf extension
+                
+                # Find corresponding document in database
+                doc = session.query(NDCDocumentModel).filter_by(doc_id=doc_id).first()
+                
+                if not doc:
+                    click.echo(f"\nSkipping {filename}: No matching doc_id in database")
+                    skipped += 1
+                    continue
+                
+                if doc.downloaded_at:
+                    click.echo(f"\nSkipping {filename}: Already marked as downloaded")
+                    skipped += 1
+                    continue
+                
+                # Get full paths
+                src_path = os.path.join(pdf_dir, filename)
+                dst_path = os.path.join(DOWNLOAD_DIR, filename)
+                
+                # Ensure download directory exists
+                os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+                
+                # Copy file to download directory
+                shutil.copy2(src_path, dst_path)
+                
+                # Update document record
+                doc.file_path = dst_path
+                doc.file_size = os.path.getsize(dst_path) / (1024 * 1024)  # Convert to MB
+                doc.downloaded_at = now_london_time()
+                doc.download_error = None
+                
+                session.commit()
+                imported += 1
+        
+        click.echo(f"\nImport complete:")
+        click.echo(f"- Successfully imported: {imported}")
+        if skipped > 0:
+            click.echo(f"- Skipped: {skipped}")
+            
+    except Exception as e:
+        click.echo(f"\nError importing PDFs: {e}")
+        raise
+    finally:
+        session.close()
+
+@cli.command()
+def download_status():
+    """Show status of document downloads."""
+    session = get_db_session(DATABASE_URL)
+    
+    try:
+        total = session.query(NDCDocumentModel).count()
+        downloaded = session.query(NDCDocumentModel).filter(
+            NDCDocumentModel.downloaded_at.isnot(None)
+        ).count()
+        failed = session.query(NDCDocumentModel).filter(
+            NDCDocumentModel.download_attempts >= 3,
+            NDCDocumentModel.downloaded_at.is_(None)
+        ).count()
+        pending = total - downloaded - failed
+        
+        click.echo("\nDownload Status:")
+        click.echo(f"- Total documents: {total}")
+        click.echo(f"- Successfully downloaded: {downloaded}")
+        click.echo(f"- Failed (max attempts): {failed}")
+        click.echo(f"- Pending download: {pending}")
+        
+        if failed > 0:
+            click.echo("\nFailed documents:")
+            failed_docs = session.query(NDCDocumentModel).filter(
+                NDCDocumentModel.download_attempts >= 3,
+                NDCDocumentModel.downloaded_at.is_(None)
+            ).all()
+            for doc in failed_docs:
+                click.echo(f"- {doc.doc_id}: {doc.download_error}")
+                
+    finally:
+        session.close()
 
 if __name__ == '__main__':
     cli() 
