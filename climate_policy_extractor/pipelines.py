@@ -4,13 +4,105 @@ Item pipelines for the climate policy extractor.
 import os
 import logging
 
-from scrapy.pipelines.files import FilesPipeline
-from scrapy.exceptions import DropItem
+from dotenv import load_dotenv
+from itemadapter import ItemAdapter
+
 from scrapy import Request
+from scrapy.exceptions import DropItem
+from scrapy.pipelines.files import FilesPipeline
 
-# # from .logging import setup_colored_logging
+from .logging import setup_colored_logging
+from .models import NDCDocumentModel, init_db, get_db_session
 
+# Set up basic logging
+logging.basicConfig(level=logging.DEBUG)
 logger = logging.getLogger(__name__)
+setup_colored_logging(logger)
+
+def generate_doc_id(item):
+    """Generate a document ID from item metadata."""
+    country = item.get('country', 'unknown').lower().replace(" ", "_")
+    lang = item.get('language', 'unknown').lower().replace(" ", "_")
+    try:
+        date_str = item.get('submission_date').strftime('%Y%m%d')
+    except:
+        date_str = 'unknown_date'
+    
+    return f"{country}_{lang}_{date_str}"
+
+class PostgreSQLPipeline:
+    """Pipeline for storing NDC documents in PostgreSQL."""
+
+    def __init__(self, db_url=None):
+        # Load environment variables
+        load_dotenv()
+        self.db_url = db_url or os.getenv('DATABASE_URL')
+        if not self.db_url:
+            raise ValueError("DATABASE_URL not found in environment variables")
+
+    @classmethod
+    def from_crawler(cls, crawler):
+        return cls()
+
+    def open_spider(self, spider):
+        """Initialize database connection when spider opens."""
+        init_db(self.db_url)  # Create tables if they don't exist
+        self.session = get_db_session(self.db_url)
+
+    def close_spider(self, spider):
+        """Close database connection when spider closes."""
+        self.session.close()
+
+    def process_item(self, item, spider):
+        """Process scraped item and store in PostgreSQL."""
+        adapter = ItemAdapter(item)
+
+        # Generate doc_id from metadata (same as future file name)
+        doc_id = generate_doc_id(item)
+
+        # Create or update document record
+        doc = self.session.query(NDCDocumentModel).filter_by(doc_id=doc_id).first()
+        
+        if not doc:
+            doc = NDCDocumentModel(
+                doc_id=doc_id,
+                country=adapter.get('country'),
+                title=adapter.get('title'),
+                url=adapter.get('url'),
+                language=adapter.get('language'),
+                submission_date=adapter.get('submission_date'),
+                download_date=adapter.get('download_date'),
+                file_path=None,  # Will be updated by DocumentDownloadPipeline
+                file_size=None,  # Will be updated by DocumentDownloadPipeline
+                extracted_text=adapter.get('extracted_text'),
+                chunks=adapter.get('chunks')
+            )
+            logger.debug(f"Adding document to PostgreSQL: {doc}")
+            try:
+                self.session.add(doc)
+            except Exception as e:
+                logger.error(f"Error adding document to PostgreSQL: {e}")
+                raise DropItem(f"Failed to add document to PostgreSQL: {e}")
+        else:
+            # Update existing record
+            logger.debug(f"Updating document in PostgreSQL: {doc}")
+            for key, value in adapter.asdict().items():
+                if hasattr(doc, key):
+                    setattr(doc, key, value)
+        
+        try:
+            self.session.commit()
+            # Add doc_id back to the item for downstream processing
+            item['doc_id'] = doc_id
+            logger.debug(f"Stored item in PostgreSQL: {item}")
+        except Exception as e:
+            self.session.rollback()
+            logger.error(f"Error storing item in PostgreSQL: {e}")
+            raise DropItem(f"Failed to store item in PostgreSQL: {e}")
+        
+        return item
+
+
 
 class DocumentDownloadPipeline(FilesPipeline):
     """
@@ -59,23 +151,13 @@ class DocumentDownloadPipeline(FilesPipeline):
         Returns:
             Path where the file should be stored
         """
-        # Use item from request.meta if not provided directly
         if item is None:
             item = request.meta.get('item')
             if item is None:
                 raise DropItem(f"No item provided in request meta for {request.url}")
         
-        # Use item['country'] and item['submission_date'] to compose the filename
-        country = item.get('country', 'unknown').lower().replace(" ", "_")
-        lang = item.get('language', 'unknown').lower().replace(" ", "_")
-        
-        try:
-            date_str = item.get('submission_date').strftime('%Y%m%d')
-        except:
-            date_str = 'unknown_date'
-        
-        # Format the filename to include country and submission date
-        file_name = f"{country}_{lang}_{date_str}.pdf"
+        # Use the same doc_id that was generated in PostgreSQLPipeline
+        file_name = f"{item['doc_id']}.pdf"
         
         logger.info(f"Saving file as: {file_name}")
         return file_name

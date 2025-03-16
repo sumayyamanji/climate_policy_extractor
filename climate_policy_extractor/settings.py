@@ -13,7 +13,8 @@ NEWSPIDER_MODULE = "climate_policy_extractor.spiders"
 # USER_AGENT = "climate_policy_extractor (+https://lse-dsi.github.io/DS205/)"
 
 ITEM_PIPELINES = {
-    'climate_policy_extractor.pipelines.DocumentDownloadPipeline': 100,
+    'climate_policy_extractor.pipelines.PostgreSQLPipeline': 300,
+    # 'climate_policy_extractor.pipelines.DocumentDownloadPipeline': 1,
     # TODO: You can choose to add another pipeline here to do the 
     #       text extraction and chunking whenever you run the crawler
     # 'climate_policy_extractor.pipelines.PDFTextExtractionPipeline': 200
@@ -36,22 +37,16 @@ PROJECT_ROOT = Path(__file__).parent.parent
 DATA_DIR = os.path.join(PROJECT_ROOT, 'data')
 DOWNLOAD_DIRECTORY = os.path.join(DATA_DIR, 'pdfs')
 PROCESSED_DIRECTORY = os.path.join(DATA_DIR, 'processed')
+
+# Logging settings
 LOG_LEVEL = "DEBUG"
-
-FEEDS = {
-    'data/output.jsonl': {
-        'format': 'jsonlines',
-        'encoding': 'utf8',
-        'store_empty': True,
-        'overwrite': True,
-    },
-}
-
-# Files Pipeline settings
-FILES_STORE = DOWNLOAD_DIRECTORY
-FILES_EXPIRES = 365  # Files will not expire for 1 year
-MEDIA_ALLOW_REDIRECTS = True
+LOG_FILE = os.path.join(PROJECT_ROOT, 'scrapy.log')
+LOG_ENABLED = True
+LOG_STDOUT = True  # This will also redirect stdout to the log file
 
 # Create necessary directories
 for directory in [DATA_DIR, DOWNLOAD_DIRECTORY, PROCESSED_DIRECTORY]:
-    os.makedirs(directory, exist_ok=True) 
+    os.makedirs(directory, exist_ok=True)
+
+# Database settings are loaded from .env file
+# See CONTRIBUTING.md for setup instructions

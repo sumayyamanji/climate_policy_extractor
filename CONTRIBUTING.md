@@ -79,13 +79,7 @@ brew install --cask docker
 Start a PostgreSQL container with the pgvector extension:
 
 ```bash
-docker run -itd --name climate-policy-postgres \
-  -v postgres_data:/var/lib/postgresql/data \
-  -p 5432:5432 \
-  -e POSTGRES_PASSWORD=climate \
-  -e POSTGRES_USER=climate \
-  -e POSTGRES_DB=climate \
-  pgvector/pgvector:0.7.1-pg16
+docker run -itd --name climate-policy-postgres   -v postgres_climate_policy_data:/var/lib/postgresql/data   -p 5432:5432   -e POSTGRES_PASSWORD=climate   -e POSTGRES_USER=climate   -e POSTGRES_DB=climate   pgvector/pgvector:0.7.1-pg16
 ```
 
 Verify that the container is running:

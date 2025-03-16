@@ -9,6 +9,8 @@ class NDCDocument(scrapy.Item):
     Data model for NDC (Nationally Determined Contributions) documents.
     """
 
+    doc_id = scrapy.Field()
+
     # Fields that are populated directly by the spider
     country = scrapy.Field()
     title = scrapy.Field()
