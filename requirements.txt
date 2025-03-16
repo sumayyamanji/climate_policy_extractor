@@ -41,3 +41,4 @@ python-dotenv==1.0.1 # Load environment variables from .env file
 tqdm==4.67.1
 ipykernel==6.29.5
 ipywidgets==8.1.5
+colorlog>=6.7.0  # For colored logging output

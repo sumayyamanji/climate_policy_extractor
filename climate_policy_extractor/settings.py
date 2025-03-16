@@ -3,6 +3,7 @@ Scrapy settings for climate_policy_extractor project.
 """
 import os
 from pathlib import Path
+from .logging import setup_colored_logging
 
 BOT_NAME = "climate_policy_extractor"
 
@@ -39,10 +40,14 @@ DOWNLOAD_DIRECTORY = os.path.join(DATA_DIR, 'pdfs')
 PROCESSED_DIRECTORY = os.path.join(DATA_DIR, 'processed')
 
 # Logging settings
-LOG_LEVEL = "DEBUG"
 LOG_FILE = os.path.join(PROJECT_ROOT, 'scrapy.log')
 LOG_ENABLED = True
-LOG_STDOUT = True  # This will also redirect stdout to the log file
+LOG_LEVEL = 'DEBUG'
+LOG_STDOUT = False  # Don't log stdout
+LOG_STDERR = False  # Don't log stderr
+LOG_FILE_APPEND = True  # Start fresh log each time
+LOG_FORMAT = '%(asctime)s [%(name)s] %(levelname)s: %(message)s'
+LOG_DATEFORMAT = '%Y-%m-%d %H:%M:%S'
 
 # Create necessary directories
 for directory in [DATA_DIR, DOWNLOAD_DIRECTORY, PROCESSED_DIRECTORY]:

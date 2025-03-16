@@ -1,40 +1,36 @@
 """
 SQLAlchemy models for the climate policy extractor.
 """
-import logging
 import zoneinfo
+from datetime import datetime, date
 
-from datetime import datetime
-
-from sqlalchemy import create_engine, Column, String, DateTime, Float, Text
+from sqlalchemy import create_engine, Column, String, DateTime, Float, Text, Date
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
 
-from .logging import setup_colored_logging
+from .logging import get_logger
+from .utils import now_london_time
 
 Base = declarative_base()
-
-logging.basicConfig(level=logging.DEBUG)
-logger = logging.getLogger(__name__)
-setup_colored_logging(logger)
-
-def now_london_time():
-    """Get current time in London timezone."""
-    london_tz = zoneinfo.ZoneInfo('Europe/London')
-    return datetime.now(london_tz)
+logger = get_logger(__name__)
 
 class NDCDocumentModel(Base):
     """SQLAlchemy model for NDC documents."""
     __tablename__ = 'documents'
 
     doc_id = Column(String, primary_key=True)
+
+    # Metadata fields
+    scraped_at = Column(DateTime, default=now_london_time)
+    downloaded_at = Column(DateTime, nullable=True)
+    processed_at = Column(DateTime, nullable=True)
+
     country = Column(String, nullable=False)
     title = Column(String)
     url = Column(String, unique=True, nullable=False)
     language = Column(String)
-    submission_date = Column(DateTime)
-    download_date = Column(DateTime)
+    submission_date = Column(Date)
     file_path = Column(String)
     file_size = Column(Float)
     extracted_text = Column(Text, nullable=True)
@@ -53,7 +49,7 @@ class NDCDocumentModel(Base):
             f"url={self.url}, "
             f"language={self.language}, "
             f"submission_date={self.submission_date}, "
-            f"download_date={self.download_date})"
+            f"scraped_at={self.scraped_at})"
         )
         return obj
 
