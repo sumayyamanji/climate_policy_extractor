@@ -2,15 +2,12 @@
 Item pipelines for the climate policy extractor.
 """
 import os
-import logging
 
 from scrapy.pipelines.files import FilesPipeline
 from scrapy.exceptions import DropItem
 from scrapy import Request
 
-# # from .logging import setup_colored_logging
-
-logger = logging.getLogger(__name__)
+from .logging import get_logger
 
 class DocumentDownloadPipeline(FilesPipeline):
     """
@@ -22,9 +19,10 @@ class DocumentDownloadPipeline(FilesPipeline):
     3. Updates the item with file paths
     """
     
-    def __init__(self, store_uri, download_func=None, settings=None):
-        super().__init__(store_uri, download_func, settings)
-    
+    def __init__(self, store_uri, download_func=None, settings=None, crawler=None):
+        super().__init__(store_uri, download_func, settings, crawler=crawler)
+        self.logger = get_logger(__name__)  # Use our custom logger
+
     def get_media_requests(self, item, info):
         """
         Generate requests for downloading files.
@@ -37,7 +35,7 @@ class DocumentDownloadPipeline(FilesPipeline):
             Requests for downloading files
         """
         if 'url' in item:
-            logger.info(f"Requesting download for: {item['url']}")
+            self.logger.info(f"Requesting download for: {item['url']}")
             yield Request(
                 item['url'],
                 meta={'item': item}  # Pass the item in request meta for use in file_path
@@ -77,7 +75,7 @@ class DocumentDownloadPipeline(FilesPipeline):
         # Format the filename to include country and submission date
         file_name = f"{country}_{lang}_{date_str}.pdf"
         
-        logger.info(f"Saving file as: {file_name}")
+        self.logger.info(f"Saving file as: {file_name}")
         return file_name
     
     def item_completed(self, results, item, info):
@@ -96,7 +94,7 @@ class DocumentDownloadPipeline(FilesPipeline):
         file_paths = [x['path'] for ok, x in results if ok]
         
         if not file_paths:
-            logger.error(f"Failed to download file for {item.get('country', 'unknown')}")
+            self.logger.error(f"Failed to download file for {item.get('country', 'unknown')}")
             raise DropItem(f"Failed to download file for {item.get('country', 'unknown')}")
         
         # Update the item with the file path
@@ -108,5 +106,5 @@ class DocumentDownloadPipeline(FilesPipeline):
         except:
             item['file_size'] = 0
             
-        logger.info(f"Successfully downloaded file to: {item['file_path']}")
+        self.logger.info(f"Successfully downloaded file to: {item['file_path']}")
         return item

@@ -2,7 +2,10 @@
 Scrapy settings for climate_policy_extractor project.
 """
 import os
+from dotenv import load_dotenv
 from pathlib import Path
+
+load_dotenv()
 
 BOT_NAME = "climate_policy_extractor"
 
@@ -33,10 +36,24 @@ FEED_EXPORT_ENCODING = "utf-8"
 
 # Custom settings for the project
 PROJECT_ROOT = Path(__file__).parent.parent
-DATA_DIR = os.path.join(PROJECT_ROOT, 'data')
-DOWNLOAD_DIRECTORY = os.path.join(DATA_DIR, 'pdfs')
-PROCESSED_DIRECTORY = os.path.join(DATA_DIR, 'processed')
-LOG_LEVEL = "DEBUG"
+
+default_download_dir = os.path.join(PROJECT_ROOT, 'data', 'pdfs')
+default_processed_dir = os.path.join(PROJECT_ROOT, 'data', 'processed')
+
+DOWNLOAD_DIRECTORY = os.getenv('DOWNLOAD_DIRECTORY', default_download_dir)
+PROCESSED_DIRECTORY = os.getenv('PROCESSED_DIRECTORY', default_processed_dir)
+
+# Logging settings
+default_log_file = os.path.join(PROJECT_ROOT, 'scrapy.log')
+
+LOG_FILE = os.getenv('LOG_FILE', default_log_file)
+LOG_ENABLED = True
+LOG_LEVEL = 'DEBUG'
+LOG_STDOUT = False  # Don't log stdout
+LOG_STDERR = False  # Don't log stderr
+LOG_FILE_APPEND = True  # Start fresh log each time
+LOG_FORMAT = '%(asctime)s [%(name)s] %(levelname)s: %(message)s'
+LOG_DATEFORMAT = '%Y-%m-%d %H:%M:%S'
 
 FEEDS = {
     'data/output.jsonl': {
@@ -53,5 +70,5 @@ FILES_EXPIRES = 365  # Files will not expire for 1 year
 MEDIA_ALLOW_REDIRECTS = True
 
 # Create necessary directories
-for directory in [DATA_DIR, DOWNLOAD_DIRECTORY, PROCESSED_DIRECTORY]:
+for directory in [DOWNLOAD_DIRECTORY, PROCESSED_DIRECTORY]:
     os.makedirs(directory, exist_ok=True) 

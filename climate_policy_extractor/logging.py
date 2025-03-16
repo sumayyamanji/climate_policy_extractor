@@ -1,66 +1,66 @@
-"""Logging utilities for the climate tracker project.
-
-This module provides custom logging formatters and configuration
-to enhance logging output with colors and consistent formatting.
 """
-
+Centralized logging configuration for the climate policy extractor.
+"""
 import logging
-import sys
+import colorlog
+from scrapy.utils.project import get_project_settings
 
-class ColorFormatter(logging.Formatter):
-    """Custom formatter to add colors to log messages.
+def setup_colored_logging(logger=None):
+    """Set up colored logging for both custom and Scrapy loggers."""
+    settings = get_project_settings()
     
-    This formatter adds ANSI color codes to log messages based on their
-    severity level, making it easier to visually distinguish between
-    different types of logs.
-    
-    Colors used:
-        - DEBUG: Cyan
-        - INFO: Green
-        - WARNING: Yellow
-        - ERROR: Red
-        - CRITICAL: Bold Red
+    # Create a colored formatter
+    formatter = colorlog.ColoredFormatter(
+        "%(log_color)s%(asctime)s [%(name)s] %(levelname)s:%(reset)s %(white)s%(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        log_colors={
+            'DEBUG': 'cyan',
+            'INFO': 'green',
+            'WARNING': 'yellow',
+            'ERROR': 'red',
+            'CRITICAL': 'red,bg_white',
+        }
+    )
+
+    # If LOG_FILE is set, add a file handler with non-colored output
+    if settings.get('LOG_FILE'):
+        file_handler = logging.FileHandler(settings.get('LOG_FILE'))
+        file_handler.setFormatter(logging.Formatter(
+            "%(asctime)s [%(name)s] %(levelname)s: %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S"
+        ))
+        if logger:
+            logger.addHandler(file_handler)
+        else:
+            logging.getLogger().addHandler(file_handler)
+
+    # Add console handler with colored output if stdout/stderr logging is enabled
+    if settings.get('LOG_STDOUT', True) or settings.get('LOG_STDERR', True):
+        console_handler = colorlog.StreamHandler()
+        console_handler.setFormatter(formatter)
+        if logger:
+            logger.addHandler(console_handler)
+        else:
+            logging.getLogger().addHandler(console_handler)
+
+    # Set log level from settings
+    log_level = settings.get('LOG_LEVEL', 'INFO')
+    if logger:
+        logger.setLevel(log_level)
+    else:
+        logging.getLogger().setLevel(log_level)
+
+def get_logger(name):
     """
+    Get a logger with colored formatting.
+    Use this instead of logging.getLogger() throughout the project.
     
-    # More visible ANSI color codes
-    cyan = "\033[36m"
-    green = "\033[32m"
-    yellow = "\033[33m" 
-    red = "\033[31m"
-    bold_red = "\033[1;31m"
-    reset = "\033[0m"
-    
-    FORMATS = {
-        logging.DEBUG: cyan + "%(asctime)s [%(name)s] %(levelname)s: %(message)s" + reset,
-        logging.INFO: green + "%(asctime)s [%(name)s] %(levelname)s: %(message)s" + reset,
-        logging.WARNING: yellow + "%(asctime)s [%(name)s] %(levelname)s: %(message)s" + reset,
-        logging.ERROR: red + "%(asctime)s [%(name)s] %(levelname)s: %(message)s" + reset,
-        logging.CRITICAL: bold_red + "%(asctime)s [%(name)s] %(levelname)s: %(message)s" + reset
-    }
-
-    def __init__(self):
-        """Initialize with Scrapy's date format."""
-        super().__init__(datefmt="%Y-%m-%d %H:%M:%S")
-
-    def format(self, record):
-        """Format the log record with appropriate color.
+    Args:
+        name: The name of the logger, typically __name__
         
-        Args:
-            record: The log record to format
-            
-        Returns:
-            str: The formatted log message with color codes
-        """
-        log_fmt = self.FORMATS.get(record.levelno)
-        formatter = logging.Formatter(log_fmt, self.datefmt)
-        return formatter.format(record)
-
-def setup_colored_logging(logger):
-    """Configure a logger with colored output to console."""
-    # Create console handler that writes to stderr (to separate from Scrapy's stdout)
-    console_handler = logging.StreamHandler(sys.stderr)
-    console_handler.setFormatter(ColorFormatter())
-    
-    # Add our handler to the logger
-    logger.addHandler(console_handler)
-    logger.propagate = False  # Prevent propagation to avoid duplicate logs 
+    Returns:
+        A configured logger instance with colored output
+    """
+    logger = logging.getLogger(name)
+    setup_colored_logging(logger)
+    return logger 
