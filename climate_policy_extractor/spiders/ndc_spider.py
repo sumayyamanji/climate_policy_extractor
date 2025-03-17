@@ -24,7 +24,8 @@ class NDCSpider(scrapy.Spider):
         """
         Start requests method to add more logging.
         """
-        self.logger.info("Starting requests...")
+        print("Starting requests...")
+        self.logger.info("Starting requests method called")
 
         for url in self.start_urls:
             self.logger.info(f"Sending request to {url}")
@@ -43,6 +44,7 @@ class NDCSpider(scrapy.Spider):
         Yields:
             Requests to download PDF documents
         """
+        print("Parse method called!")
         self.logger.info(f"Parsing NDC registry page: {response.url}")
 
         # Find the table and all rows
@@ -50,7 +52,7 @@ class NDCSpider(scrapy.Spider):
 
         # TODO: Remove max number of files to process all of them!
         MAX_FILES = 5
-        for row in tqdm(rows[1:MAX_FILES], desc="Processing rows"):  # Skip table header
+        for row in tqdm(rows[1:], desc="Processing rows"):  # Skip table header
             # Extract data from columns
             cols = row.xpath('./td')
             country = cols[0].xpath('normalize-space(.)').get()
