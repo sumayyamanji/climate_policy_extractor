@@ -5,6 +5,8 @@ import os
 from datetime import datetime, date
 from dotenv import load_dotenv
 from itemadapter import ItemAdapter
+from urllib.parse import unquote
+
 
 from scrapy.exceptions import DropItem
 
@@ -56,14 +58,22 @@ class PostgreSQLPipeline:
     def process_item(self, item, spider):
         """Process scraped item and store in PostgreSQL."""
         adapter = ItemAdapter(item)
+        raw_url = adapter.get('url')
+        url_clean = unquote(raw_url).strip()
         
-        # Convert submission_date to date if it's a datetime
+    # Convert submission_date to date if it's a datetime
         if 'submission_date' in item:
             submission_date = item['submission_date']
             if isinstance(submission_date, datetime):
                 item['submission_date'] = submission_date.date()
-        
+    
         self.logger.debug(f"Processing item: {item}")
+
+        # Check if this URL already exists (e.g. shared PDFs across multiple countries)
+        existing_by_url = self.session.query(NDCDocumentModel).filter_by(url=url_clean).first()
+        if existing_by_url:
+            self.logger.warning(f"⚠️ Skipping duplicate URL: {url_clean}")
+            raise DropItem(f"Duplicate URL: {url_clean}")
 
         # Generate doc_id from metadata (same as future file name)
         doc_id = generate_doc_id(item)
@@ -116,7 +126,7 @@ class PostgreSQLPipeline:
                 doc_id=doc_id,
                 country=adapter.get('country'),
                 title=adapter.get('title'),
-                url=adapter.get('url'),
+                url=url_clean,  # ✅ use the cleaned URL here
                 language=adapter.get('language'),
                 submission_date=adapter.get('submission_date'),
                 file_path=None,       # Will be set by download pipeline (outside scrapy)
@@ -145,3 +155,44 @@ class PostgreSQLPipeline:
             raise DropItem(f"Failed to store item in PostgreSQL: {e}")
         
         return item
+    
+from .models import NDCCountryModel
+from .items import NDCCountry
+
+class CountryPipeline:
+    """Pipeline for storing country names in the countries table."""
+
+    def __init__(self, db_url=None):
+        load_dotenv()
+        self.db_url = db_url or os.getenv('DATABASE_URL')
+        if not self.db_url:
+            raise ValueError("DATABASE_URL not found in environment variables")
+
+    @classmethod
+    def from_crawler(cls, crawler):
+        return cls()
+
+    def open_spider(self, spider):
+        """Initialize database connection when spider opens."""
+        self.logger = spider.logger
+        init_db(self.db_url)
+        self.session = get_db_session(self.db_url)
+
+    def close_spider(self, spider):
+        """Close database connection when spider closes."""
+        self.session.close()
+
+    def process_item(self, item, spider):
+        """Insert unique countries into the countries table."""
+        if not isinstance(item, NDCCountry):
+            return item  # Let other pipelines handle it
+
+        name = item['name']
+        existing = self.session.query(NDCCountryModel).filter_by(name=name).first()
+        if not existing:
+            country = NDCCountryModel(name=name)
+            self.session.add(country)
+            self.session.commit()
+            self.logger.debug(f"✅ Added country to countries table: {name}")
+        return item
+

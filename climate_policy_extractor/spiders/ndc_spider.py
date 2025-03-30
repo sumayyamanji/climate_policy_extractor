@@ -82,3 +82,38 @@ class NDCSpider(scrapy.Spider):
                 # Check pipelines.py to see how the fields are populated
 
                 yield item
+
+                yield response.follow(
+                    url=doc,
+                    callback=self.save_pdf,
+                    meta={
+                        "country": country,
+                        "lang": lang,
+                        "submission_date": item["submission_date"]
+                    }
+                )
+
+
+    def save_pdf(self, response):  
+        import os
+        from urllib.parse import urlparse
+        from dotenv import load_dotenv
+        load_dotenv()
+
+        country = response.meta["country"].lower().replace(" ", "_")
+        lang = response.meta["lang"].lower().replace(" ", "_")
+        date = response.meta["submission_date"].strftime("%Y%m%d")
+
+        base_name = f"{country}_{lang}_{date}.pdf"
+        pdf_dir = os.getenv("RAW_DATA_DIR", "data/pdfs")
+        os.makedirs(pdf_dir, exist_ok=True)
+
+        file_path = os.path.join(pdf_dir, base_name)
+        with open(file_path, "wb") as f:
+            f.write(response.body)
+
+        self.logger.debug(f"✅ Saved PDF to {file_path}")
+
+class NDCCountry(scrapy.Item):
+    name = scrapy.Field()
+

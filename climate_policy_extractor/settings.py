@@ -17,8 +17,8 @@ NEWSPIDER_MODULE = "climate_policy_extractor.spiders"
 # USER_AGENT = "climate_policy_extractor (+https://lse-dsi.github.io/DS205/)"
 
 ITEM_PIPELINES = {
-    'climate_policy_extractor.pipelines.PostgreSQLPipeline': 300,
-    # 'climate_policy_extractor.pipelines.DocumentDownloadPipeline': 1,
+    'climate_policy_extractor.pipelines.CountryPipeline': 100,
+    'climate_policy_extractor.pipelines.PostgreSQLPipeline': 200,
     # TODO: You can choose to add another pipeline here to do the 
     #       text extraction and chunking whenever you run the crawler
     # 'climate_policy_extractor.pipelines.PDFTextExtractionPipeline': 200

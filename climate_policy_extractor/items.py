@@ -38,3 +38,9 @@ class NDCDocument(scrapy.Item):
             f"language={self.get('language')}, "
         )
         return obj
+    
+class NDCCountry(scrapy.Item):
+    """
+    Data model for storing country names from the NDC registry.
+    """
+    name = scrapy.Field()

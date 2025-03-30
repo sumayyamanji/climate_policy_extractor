@@ -89,6 +89,16 @@ class DocChunk(Base):
         return f"DocChunk(id={self.id}, doc_id={self.doc_id}, chunk_index={self.chunk_index})"
 
 
+class NDCCountryModel(Base):
+    """Model for countries listed in the NDC registry."""
+    __tablename__ = 'countries'
+
+    name = Column(String, primary_key=True)
+
+    def __repr__(self):
+        return f"NDCCountryModel(name={self.name})"
+
+
 def get_db_session(database_url):
     """Create database session."""
     logger.debug(f"Creating database session for {database_url}")
@@ -99,5 +109,4 @@ def get_db_session(database_url):
 def init_db(database_url):
     """Initialize database tables."""
     engine = create_engine(database_url)
-    Base.metadata.create_all(engine) 
-
+    Base.metadata.create_all(engine)
