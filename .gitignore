@@ -172,5 +172,70 @@ cython_debug/
 
 #### CUSTOM
 
+# Bytecode and virtual environment
+climate_policy_extractor/__pycache__/
+venv/
+
+# Logs and databases
+logs/
+scrapy.log
+climate_policies.db
+
+# Jupyter notebooks
+notebooks/
+
+# Raw and processed data
+data/ndc-docs-lazy/
+data/ndc-docs-robust/
+data/pdfs/
+data/worddocs/
+data/processed/
+data/progress/
+data/processed_lazy_tokens.pkl
+data/processed_robust_tokens.pkl
+
+data/word2vec_lazy.model
+data/word2vec_robust.model
+
+**/__pycache__/
+
+
 .DS_Store
 data/
+local_models/
+# Bytecode and virtual environment
+climate_policy_extractor/__pycache__/
+venv/
+
+# Logs and databases
+logs/
+scrapy.log
+climate_policies.db
+
+# Jupyter notebooks
+notebooks/
+
+# Local models distilroberta
+local_models/climatebert/distilroberta-base-climate-f/model.safetensors
+
+
+# Raw and processed data (only ignore specific subfolders and files)
+data/ndc-docs-lazy/
+data/ndc-docs-robust/
+data/pdfs/
+data/worddocs/
+data/processed/
+data/progress/
+data/processed_lazy_tokens.pkl
+data/processed_robust_tokens.pkl
+data/word2vec_lazy.model
+data/word2vec_robust.model
+
+
+# Keep everything else in data/
+!data/**
+!data/.gitkeep
+
+# Ignore macOS system file
+.DS_Store
+

@@ -2,18 +2,23 @@ import os
 import fitz
 import pytesseract
 from PIL import Image
-from unstructured.partition.auto import partition  # updated import!
+from unstructured.partition.auto import partition
+import sys
+
+# Force flush output
+sys.stdout.reconfigure(line_buffering=True)
 
 # Manual PDF list
-pdf_paths = [
-    "data/pdfs/united_states_of_america_english_20241201.pdf",
-    "data/pdfs/uruguay_spanish_20221201.pdf",
-]
-# Optional: uncomment for dynamic folder-based processing
-# import glob
-# pdf_paths = glob.glob("data/pdfs/*.pdf")
+# pdf_paths = [
+    #"/Users/sumayyamanji/Downloads/DS205/problem-set-2-sumayyamanji/data/pdfs/united_states_of_america_english_20241201.pdf",
+    #"/Users/sumayyamanji/Downloads/DS205/problem-set-2-sumayyamanji/data/pdfs/uruguay_spanish_20221201.pdf",
+#]
 
-# --- Filtering keywords (used in lazy) ---
+# Uncomment for dynamic folder-based processing
+import glob
+pdf_paths = glob.glob("data/pdfs/*.pdf")
+
+# --- Filtering keywords ---
 contents_keywords = ["Contents", "Index", "Contenido", "Sommaire", "Índice", "Table des matières", "Indice", "Содержание", "فهرس الوثيقة", "目录"]
 glossary_keywords = ["Glossary", "Glosario", "Glossaire", "Glosario", "Словарь", "الفهرس", "术语表"]
 acknowledgements_keywords = ["Acknowledgements", "Agradecimientos", "Remerciements", "Слова благодарности", "شكر وتقدير", "鸣谢"]
@@ -40,7 +45,7 @@ def extract_text_lazy(pdf_path):
         text += page_text
 
     if not text.strip():
-        print(f"🧾 OCR fallback for {pdf_path}")
+        print(f"🧾 OCR fallback for {pdf_path}", flush=True)
         for page_num in range(len(doc)):
             page = doc.load_page(page_num)
             img = page.get_pixmap()
@@ -54,27 +59,32 @@ def extract_text_lazy(pdf_path):
 # --- Robust extraction ---
 def extract_text_robust(pdf_path):
     elements = partition(filename=pdf_path)
-    return "\n".join([e.text for e in elements if e.text])
+    # Filter out skippable pages and join the text
+    filtered_elements = []
+    for e in elements:
+        if e.text and not is_skippable_page(e.text):
+            filtered_elements.append(e.text)
+    return "\n".join(filtered_elements)
 
 # --- Main processing loop ---
-for method in ["lazy", "robust"]:
+for method in ["robust"]:  # Only process robust method, keeping lazy commented out
     output_dir = f"data/ndc-docs-{method}"
     os.makedirs(output_dir, exist_ok=True)
 
     for pdf_path in pdf_paths:
         if not os.path.exists(pdf_path):
-            print(f"❌ File not found: {pdf_path}")
+            print(f"❌ File not found: {pdf_path}", flush=True)
             continue
 
-        print(f"\n📄 Processing: {pdf_path} with method='{method}'")
+        print(f"\n📄 Processing: {pdf_path} with method='{method}'", flush=True)
 
         try:
-            if method == "lazy":
-                extracted = extract_text_lazy(pdf_path)
-            elif method == "robust":
-                extracted = extract_text_robust(pdf_path)
-            else:
-                raise ValueError("Method must be 'lazy' or 'robust'")
+            # if method == "lazy":
+            #     extracted = extract_text_lazy(pdf_path)
+            # elif method == "robust":
+            extracted = extract_text_robust(pdf_path)
+            # else:
+            #     raise ValueError("Method must be 'lazy' or 'robust'")
 
             filename = os.path.splitext(os.path.basename(pdf_path))[0]
             out_path = os.path.join(output_dir, f"{filename}.txt")
@@ -82,7 +92,7 @@ for method in ["lazy", "robust"]:
             with open(out_path, 'w', encoding='utf-8') as f:
                 f.write(extracted)
 
-            print(f"✅ Saved to: {out_path}")
+            print(f"✅ Saved to: {out_path}", flush=True)
 
         except Exception as e:
-            print(f"❌ Error processing {pdf_path}: {e}")
+            print(f"❌ Error processing {pdf_path}: {e}", flush=True)
