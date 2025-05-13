@@ -12,7 +12,7 @@ git clone your-unique-repo-url ds205-ps2
 cd ds205-ps2
 ```
 
-Create a virtual environment using Python's built-in `venv` module:
+Create a virtual environGITment using Python's built-in `venv` module:
 
 ```bash
 # Create a virtual environment. 

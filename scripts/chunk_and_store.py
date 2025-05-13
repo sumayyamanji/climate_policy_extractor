@@ -2,31 +2,59 @@ import re
 import os
 import nltk
 from langdetect import detect
-from sqlalchemy import create_engine, Column, Integer, String, Text
+from sqlalchemy import create_engine, Column, Integer, String, Text, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 from nltk.tokenize import sent_tokenize
 from difflib import SequenceMatcher
+from climate_policy_extractor.models import DocChunk, NDCDocumentModel, Base
+from datetime import datetime
+import glob
+
 
 nltk.download('punkt', quiet=True)
 
 # SQLAlchemy setup
-Base = declarative_base()
-
-class DocumentChunk(Base):
-    __tablename__ = 'document_chunks'
-
-    id = Column(Integer, primary_key=True)
-    heading = Column(String, nullable=True)
-    section_text = Column(Text, nullable=False)
-    page_number = Column(Integer, nullable=False)
-    paragraph_number = Column(Integer, nullable=False)
-    language = Column(String, nullable=False)
-    source_file = Column(String, nullable=False)
-    source_type = Column(String, nullable=False)
-
 DATABASE_URL = "postgresql://climate:climate@localhost:5433/climate"
 engine = create_engine(DATABASE_URL)
+
+# Ensure database schema is up to date
+def ensure_schema_up_to_date():
+    """Ensure all required columns exist in the database tables."""
+    with engine.connect() as conn:
+        # Check if extracted_text_lazy column exists
+        result = conn.execute(text("""
+            SELECT column_name 
+            FROM information_schema.columns 
+            WHERE table_name = 'documents' 
+            AND column_name = 'extracted_text_lazy'
+        """))
+        if not result.fetchone():
+            print("Adding extracted_text_lazy column to documents table")
+            conn.execute(text("""
+                ALTER TABLE documents 
+                ADD COLUMN extracted_text_lazy TEXT
+            """))
+            conn.commit()
+
+        # Check if extracted_text_robust column exists
+        result = conn.execute(text("""
+            SELECT column_name 
+            FROM information_schema.columns 
+            WHERE table_name = 'documents' 
+            AND column_name = 'extracted_text_robust'
+        """))
+        if not result.fetchone():
+            print("Adding extracted_text_robust column to documents table")
+            conn.execute(text("""
+                ALTER TABLE documents 
+                ADD COLUMN extracted_text_robust TEXT
+            """))
+            conn.commit()
+
+# Create tables and ensure schema is up to date
 Base.metadata.create_all(engine)
+ensure_schema_up_to_date()
+
 Session = sessionmaker(bind=engine)
 session = Session()
 
@@ -142,6 +170,34 @@ def extract_page_number_linewise(lines):
         page_map[idx] = current_page
     return page_map
 
+def create_document_entry(doc_id, source_file):
+    """Create a document entry if it doesn't exist."""
+    # Extract country and language from filename
+    parts = doc_id.split('_')
+    country = ' '.join(parts[:-2]).title()  # Everything except last two parts
+    language = parts[-2]  # Second to last part
+    
+    # Check if document exists
+    doc = session.query(NDCDocumentModel).filter_by(doc_id=doc_id).first()
+    if not doc:
+        doc = NDCDocumentModel(
+            doc_id=doc_id,
+            country=country,
+            title=f"NDC Document - {country}",
+            url=f"file://{source_file}",  # Local file URL
+            language=language,
+            submission_date=datetime.now().date(),  # Default date
+            file_path=source_file,
+            file_size=0,  # Default size
+            extracted_text_lazy=None,
+            extracted_text_robust=None,
+            chunks=None
+        )
+        session.add(doc)
+        session.commit()
+        print(f"✅ Created document entry for {doc_id}")
+    return doc
+
 def chunk_and_label_text(extracted_text_file, source_type):
     with open(extracted_text_file, 'r', encoding='utf-8') as file:
         original_text = file.read()
@@ -162,8 +218,15 @@ def chunk_and_label_text(extracted_text_file, source_type):
     print(f"📑 Found {len(paragraphs)} paragraphs")
     print(f"📚 First paragraph preview:\n{paragraphs[0][0][:300]}...\n")
 
-    source_file = os.path.basename(extracted_text_file)
-
+    # Store full path relative to data directory
+    source_file = f"ndc-docs-{source_type}/" + os.path.basename(extracted_text_file)
+    
+    # Generate doc_id from filename
+    doc_id = os.path.basename(extracted_text_file).replace('.txt', '')
+    
+    # Create document entry first
+    create_document_entry(doc_id, source_file)
+    
     # Identify .docx-derived files that lack page numbers
     word_docs_without_pages = [
         "eswatini_english_20220601.txt",
@@ -177,6 +240,8 @@ def chunk_and_label_text(extracted_text_file, source_type):
     paragraph_number = 1
     current_page = 1
     page_map = extract_page_number_linewise(raw_lines)
+    skipped_chunks = 0
+    empty_sentences = 0
 
     for i, (paragraph, line_indices) in enumerate(paragraphs):
         if re.match(r'\[\[\[PAGE_BREAK:\d+\]\]\]', paragraph.strip()):
@@ -216,57 +281,88 @@ def chunk_and_label_text(extracted_text_file, source_type):
 
         for sentence in sentences:
             if not sentence.strip():
+                empty_sentences += 1
                 continue
+            # Generate unique ID by including source_type
+            chunk_id = f"{doc_id}_{source_type}_{len(chunks)}"
             chunks.append({
-                "heading": heading,
-                "section_text": sentence.strip(),
+                "id": chunk_id,
+                "doc_id": doc_id,
+                "section_heading": heading,
+                "content": sentence.strip(),
                 "page_number": current_page if not is_word_doc else -1,
                 "paragraph_number": paragraph_number,
-                "language": language,
                 "source_file": source_file,
-                "source_type": source_type
+                "chunk_index": len(chunks),
+                "chunk_metadata": {
+                    "language": language,
+                    "source_type": source_type,
+                    "tokens": [],  # Move tokens to metadata
+                    "entities": []  # Move entities to metadata
+                }
             })
 
         paragraph_number += 1
 
-    print(f"✅ Created {len(chunks)} chunks")
+    print(f"📊 Chunk Statistics:")
+    print(f"✅ Total chunks created: {len(chunks)}")
+    print(f"⚠️ Empty sentences skipped: {empty_sentences}")
+    print(f"⚠️ Other skipped chunks: {skipped_chunks}")
 
     try:
+        inserted_count = 0
         for chunk in chunks:
-            doc_chunk = DocumentChunk(**chunk)
-            session.add(doc_chunk)
+            try:
+                doc_chunk = DocChunk(**chunk)
+                session.add(doc_chunk)
+                inserted_count += 1
+            except Exception as e:
+                print(f"❌ Failed to insert chunk {chunk['id']}: {str(e)}")
+                skipped_chunks += 1
+                continue
+        
         session.commit()
-        print(f"✅ Successfully inserted chunks for {extracted_text_file}")
+        print(f"✅ Successfully inserted {inserted_count} chunks for {extracted_text_file}")
+        print(f"⚠️ Total chunks skipped: {skipped_chunks}")
     except Exception as e:
         session.rollback()
         print(f"❌ Error inserting chunks: {e}")
     finally:
         session.close()
 
-extracted_text_files_and_types = [
-    ("data/ndc-docs-lazy/united_states_of_america_english_20241201.txt", "lazy"),
-    ("data/ndc-docs-robust/united_states_of_america_english_20241201.txt", "robust"),
-    ("data/ndc-docs-lazy/uruguay_spanish_20221201.txt", "lazy"),
-    ("data/ndc-docs-robust/uruguay_spanish_20221201.txt", "robust"),
-    ("data/ndc-docs-robust/iraq_arabic_20220601.txt", "robust"),
-    ("data/ndc-docs-lazy/iraq_arabic_20220601.txt", "lazy"),
-    ("data/ndc-docs-lazy/eswatini_english_20220601.txt", "lazy"),
-    ("data/ndc-docs-robust/eswatini_english_20220601.txt", "robust"),
-    ("data/ndc-docs-lazy/israel_english_20220601.txt", "lazy"),
-    ("data/ndc-docs-robust/israel_english_20220601.txt", "robust"),
-    ("data/ndc-docs-lazy/mauritius_english_20220601.txt", "lazy"),
-    ("data/ndc-docs-robust/mauritius_english_20220601.txt", "robust"),
-]
+# Process both lazy and robust files
+lazy_files = glob.glob("data/ndc-docs-lazy/*.txt")
+robust_files = glob.glob("data/ndc-docs-robust/*.txt")
 
-# Optional: uncomment for full corpus processing
-# import glob
-# lazy_files = glob.glob("data/ndc-docs-lazy/*.txt")
-# robust_files = glob.glob("data/ndc-docs-robust/*.txt")
-# extracted_text_files_and_types = [(f, "lazy") for f in lazy_files] + [(f, "robust") for f in robust_files]
+# Create list of files with their types
+extracted_text_files_and_types = (
+    [(f, "lazy") for f in lazy_files] + 
+    [(f, "robust") for f in robust_files]
+)
 
+print(f"Found {len(lazy_files)} lazy files and {len(robust_files)} robust files")
 
-for file_path, source_type in extracted_text_files_and_types:
-    if os.path.exists(file_path):
-        chunk_and_label_text(file_path, source_type)
-    else:
-        print(f"❗ Extracted text file not found: {file_path}")
+# Process in batches of 2
+batch_size = 2
+total_files = len(extracted_text_files_and_types)
+total_batches = (total_files + batch_size - 1) // batch_size
+
+for batch_num in range(total_batches):
+    start_idx = batch_num * batch_size
+    end_idx = min(start_idx + batch_size, total_files)
+    batch = extracted_text_files_and_types[start_idx:end_idx]
+    
+    print(f"\nProcessing batch {batch_num + 1}/{total_batches}")
+    print(f"Files {start_idx + 1} to {end_idx} of {total_files}")
+    
+    for file_path, source_type in batch:
+        if os.path.exists(file_path):
+            print(f"Processing {source_type} file: {file_path}")
+            chunk_and_label_text(file_path, source_type)
+        else:
+            print(f"❗ Extracted text file not found: {file_path}")
+    
+    print(f"\nCompleted batch {batch_num + 1}/{total_batches}")
+    print("=" * 80)
+
+print("\nAll batches completed!")

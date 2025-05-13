@@ -4,7 +4,7 @@ Scrapy settings for climate_policy_extractor project.
 import os
 from dotenv import load_dotenv
 from pathlib import Path
-from .logging import setup_colored_logging
+from .logger_setup import setup_colored_logging
 
 load_dotenv()
 
@@ -14,14 +14,14 @@ SPIDER_MODULES = ["climate_policy_extractor.spiders"]
 NEWSPIDER_MODULE = "climate_policy_extractor.spiders"
 
 # Crawl responsibly by identifying yourself on the user-agent
-# USER_AGENT = "climate_policy_extractor (+https://lse-dsi.github.io/DS205/)"
+USER_AGENT = "climate_policy_extractor (+https://github.com/lse-ds205/problem-set-2-sumayyamanji)"
 
 ITEM_PIPELINES = {
     'climate_policy_extractor.pipelines.CountryPipeline': 100,
-    'climate_policy_extractor.pipelines.PostgreSQLPipeline': 200,
-    # TODO: You can choose to add another pipeline here to do the 
-    #       text extraction and chunking whenever you run the crawler
-    # 'climate_policy_extractor.pipelines.PDFTextExtractionPipeline': 200
+    'climate_policy_extractor.pipelines.PDFTextExtractionPipeline': 200,
+    'climate_policy_extractor.pipelines.WordDocumentTextExtractionPipeline': 300,
+    'climate_policy_extractor.pipelines.PostgreSQLPipeline': 400,
+    'climate_policy_extractor.pipelines.EmbeddingPipeline': 500,
 }
 
 AUTOTHROTTLE_ENABLED = True

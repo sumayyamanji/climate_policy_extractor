@@ -1,0 +1,2 @@
+Level,Precision,Recall,F1,num_extracted,num_truth,num_matches
+document,0.11411411411411411,1.14,0.20746132848043672,999,100,114
